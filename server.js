@@ -3,10 +3,14 @@
  * API endpoint สำหรับ generate Wi-Fi credentials
  */
 
+require('dotenv').config();
 const express = require('express');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 const { generateCredentials } = require('./generators/wifiGenerator');
 const fs = require('fs').promises;
 const { saveJSON, saveCSV, savePDF, getDateFilenameDisplay, getLatestPdf } = require('./utils/fileManager');
+const apiKeyAuth = require('./middleware/auth');
 
 const { createPDF } = require('./templates/cardTemplate');
 const { printPDF } = require('./utils/printManager');
@@ -14,14 +18,29 @@ const { printPDF } = require('./utils/printManager');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Security Middleware
+app.use(helmet());
+
+// Rate Limiting
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 100, // Limit each IP to 100 requests per windowMs
+  standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
+  legacyHeaders: false, // Disable the `X-RateLimit-*` headers
+});
+app.use(limiter);
+
 // Middleware
 app.use(express.json());
+
+// Apply API Key Auth to /api routes
+app.use('/api', apiKeyAuth);
 
 // API Endpoint: Generate Wi-Fi Credentials
 app.get('/api/generate', async (req, res) => {
   try {
     // Generate credentials
-    const credentials = generateCredentials(20);
+    const credentials = await generateCredentials(20);
 
     // บันทึกไฟล์ JSON
     await saveJSON(credentials);
@@ -77,7 +96,7 @@ app.get('/api/generate', async (req, res) => {
 app.post('/api/generate', async (req, res) => {
   try {
     // Generate credentials
-    const credentials = generateCredentials(20);
+    const credentials = await generateCredentials(20);
 
     // บันทึกไฟล์ JSON
     await saveJSON(credentials);
@@ -138,7 +157,7 @@ app.get('/health', (req, res) => {
 app.get('/api/generate/print', async (req, res) => {
   try {
     // Generate credentials
-    const credentials = generateCredentials(20);
+    const credentials = await generateCredentials(20);
 
     // บันทึกไฟล์ JSON
     await saveJSON(credentials);
@@ -341,7 +360,9 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`Access the API at: http://localhost:${PORT}/api/generate`);
   console.log(`Network access: http://0.0.0.0:${PORT}/api/generate`);
   console.log(`For Docker containers, use: http://host.docker.internal:${PORT}/api/generate`);
+  if (!process.env.API_KEY) {
+    console.warn('WARNING: API_KEY is not set. The API is currently not protected by an API key.');
+  }
 });
 
 module.exports = app;
-
